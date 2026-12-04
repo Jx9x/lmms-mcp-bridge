@@ -32,7 +32,7 @@ LDLIBS   := -L$(SDK)/lib -llmms -lsamplerate -lQt5Widgets -lQt5Gui -lQt5Xml -lQt
 OBJS     := $(OBJDIR)/AgentBridge.o $(OBJDIR)/BridgeCommands.o \
 	$(OBJDIR)/CompositionCommands.o $(OBJDIR)/CompositionTools.o \
 	$(OBJDIR)/BridgeModel.o $(OBJDIR)/AudioCodecs.o $(OBJDIR)/BridgeRenderer.o \
-	$(OBJDIR)/NativeAudioDevice.o $(OBJDIR)/PipeServer.o
+	$(OBJDIR)/NativeAudioDevice.o $(OBJDIR)/PipeServer.o $(OBJDIR)/PipeServer_win.o
 DEPS     := $(OBJS:.o=.d)
 
 all: $(PLUGINDIR)/$(TARGET)

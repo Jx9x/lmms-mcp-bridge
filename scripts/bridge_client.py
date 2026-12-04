@@ -1,12 +1,16 @@
 import argparse
 import ctypes
-from ctypes import wintypes
 import json
 import math
 import os
 from pathlib import Path
+import socket
 import sys
+import tempfile
 import time
+
+if os.name == "nt":
+    from ctypes import wintypes
 
 
 MAX_REQUEST_BYTES = 64 * 1024
@@ -34,21 +38,34 @@ def encode_request(command, arguments=None):
     return data + b"\n"
 
 
+def unix_socket_path(name):
+    """Where the plugin listens on Linux; must match AgentBridge::pipeName()."""
+    if name.startswith("/"):
+        return name
+    if not name or "/" in name:
+        raise ValueError("pipe must be a socket name or an absolute socket path")
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if runtime:
+        return os.path.join(runtime, name)
+    return os.path.join(tempfile.gettempdir(), f"{name}-{os.getuid()}")
+
+
 class BridgeClient:
     def __init__(self, pipe=None, timeout=35.0):
-        if os.name != "nt":
-            raise BridgeError("the live LMMS bridge requires Windows")
         if not math.isfinite(timeout) or timeout <= 0:
             raise ValueError("timeout must be positive and finite")
         pipe = pipe or os.environ.get("LMMS_AGENT_BRIDGE_PIPE", "lmms-agent-bridge")
+        self.timeout = timeout
+        self.handle = None
+        self._pending = bytearray()
+        if os.name != "nt":
+            self.pipe = unix_socket_path(pipe)
+            return
         if pipe.startswith("\\\\.\\pipe\\"):
             pipe = pipe[9:]
         if not pipe or "\\" in pipe or "/" in pipe:
             raise ValueError("pipe must be a local named-pipe name")
         self.pipe = "\\\\.\\pipe\\" + pipe
-        self.timeout = timeout
-        self.handle = None
-        self._pending = bytearray()
         self._kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         pointer = ctypes.POINTER
 
@@ -76,6 +93,8 @@ class BridgeClient:
     def connect(self):
         if self.handle is not None:
             return self
+        if os.name != "nt":
+            return self._connect_unix()
         deadline = time.monotonic() + self.timeout
         while True:
             handle = self._kernel.CreateFileW(self.pipe, 0xC0000000, 0, None, 3, 0x40000000, None)
@@ -91,9 +110,31 @@ class BridgeClient:
             else:
                 time.sleep(min(remaining, 0.05))
 
+    def _connect_unix(self):
+        # The socket file appears only once LMMS has loaded the plugin, and a
+        # stale file refuses connections, so both errors are retried until the
+        # deadline, like the Windows client waits for the pipe.
+        deadline = time.monotonic() + self.timeout
+        while True:
+            sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                sock.settimeout(max(0.01, deadline - time.monotonic()))
+                sock.connect(self.pipe)
+                self.handle = sock
+                return self
+            except OSError as error:
+                sock.close()
+                remaining = deadline - time.monotonic()
+                if not isinstance(error, (FileNotFoundError, ConnectionRefusedError)) or remaining <= 0:
+                    raise BridgeError(f"cannot connect to {self.pipe} ({error.strerror or error}); start LMMS with scripts/start-lmms-with-bridge.sh") from error
+                time.sleep(min(remaining, 0.05))
+
     def close(self):
         if self.handle is not None:
-            self._kernel.CloseHandle(self.handle)
+            if os.name == "nt":
+                self._kernel.CloseHandle(self.handle)
+            else:
+                self.handle.close()
             self.handle = None
         self._pending.clear()
 
@@ -127,6 +168,37 @@ class BridgeClient:
         finally:
             self._kernel.CloseHandle(event)
 
+    def _write_some(self, data, deadline):
+        """Write a prefix of data before the deadline; returns the byte count (0 = closed)."""
+        if os.name == "nt":
+            buffer = ctypes.create_string_buffer(data)
+            return self._io(self._kernel.WriteFile, buffer, len(data), deadline)
+        try:
+            self.handle.settimeout(max(0.0, deadline - time.monotonic()))
+            return self.handle.send(data)
+        except socket.timeout as error:
+            raise BridgeError("pipe request timed out; its outcome may be indeterminate, so inspect the project before retrying an edit") from error
+        except (BrokenPipeError, ConnectionResetError):
+            return 0
+        except OSError as error:
+            raise BridgeError(f"socket write failed ({error})") from error
+
+    def _read_some(self, size, deadline):
+        """Read up to size bytes before the deadline; b"" means the peer closed."""
+        if os.name == "nt":
+            buffer = ctypes.create_string_buffer(size)
+            received = self._io(self._kernel.ReadFile, buffer, size, deadline)
+            return buffer.raw[:received]
+        try:
+            self.handle.settimeout(max(0.0, deadline - time.monotonic()))
+            return self.handle.recv(size)
+        except socket.timeout as error:
+            raise BridgeError("pipe request timed out; its outcome may be indeterminate, so inspect the project before retrying an edit") from error
+        except ConnectionResetError:
+            return b""
+        except OSError as error:
+            raise BridgeError(f"socket read failed ({error})") from error
+
     def call(self, command, arguments=None):
         data = encode_request(command, arguments)
         self.connect()
@@ -134,17 +206,15 @@ class BridgeClient:
         try:
             offset = 0
             while offset < len(data):
-                buffer = ctypes.create_string_buffer(data[offset:])
-                written = self._io(self._kernel.WriteFile, buffer, len(data) - offset, deadline)
+                written = self._write_some(data[offset:], deadline)
                 if not written:
                     raise BridgeError("pipe closed during write; inspect the project before retrying an edit")
                 offset += written
             while b"\n" not in self._pending:
-                buffer = ctypes.create_string_buffer(8192)
-                received = self._io(self._kernel.ReadFile, buffer, 8192, deadline)
+                received = self._read_some(8192, deadline)
                 if not received:
                     raise BridgeError("pipe closed before replying; inspect the project before retrying an edit")
-                self._pending.extend(buffer.raw[:received])
+                self._pending.extend(received)
                 if len(self._pending) > MAX_RESPONSE_BYTES:
                     raise BridgeError("pipe response exceeds the 64 MiB client limit")
             line, _, remainder = self._pending.partition(b"\n")

@@ -11,7 +11,15 @@
 #include <QtCore/QTemporaryDir>
 #include <QtCore/QTimer>
 #include <cmath>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <cerrno>
+#include <cstdio>
+#include <cstring>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 #include "AudioDevice.h"
 #include "BBTrack.h"
@@ -38,6 +46,7 @@ QString commitOutput( const QString & source, const QString & path, bool overwri
 {
 	const QString error = destinationError( path, overwrite );
 	if( !error.isEmpty() ) { return error; }
+#ifdef _WIN32
 	const QString from = QDir::toNativeSeparators( source ), to = QDir::toNativeSeparators( path );
 	if( !MoveFileExW( reinterpret_cast<LPCWSTR>( from.utf16() ), reinterpret_cast<LPCWSTR>( to.utf16() ),
 		MOVEFILE_WRITE_THROUGH | ( overwrite ? MOVEFILE_REPLACE_EXISTING : 0 ) ) )
@@ -45,6 +54,26 @@ QString commitOutput( const QString & source, const QString & path, bool overwri
 		return QString( "cannot commit output (Windows error %1); the previous destination was not replaced" ).arg( GetLastError() );
 	}
 	return QString();
+#else
+	// Same guarantees as MoveFileExW above: the staged file sits in the
+	// destination directory, so the rename is atomic; without overwrite an
+	// existing destination (created after destinationError) is never
+	// replaced (RENAME_NOREPLACE); WRITE_THROUGH maps to fsync of file + dir.
+	const QByteArray from = QFile::encodeName( source ), to = QFile::encodeName( path );
+	const int staged = ::open( from.constData(), O_RDONLY | O_CLOEXEC );
+	if( staged >= 0 ) { ::fsync( staged ); ::close( staged ); }
+	const int rc = overwrite ? ::rename( from.constData(), to.constData() )
+		: ::renameat2( AT_FDCWD, from.constData(), AT_FDCWD, to.constData(), RENAME_NOREPLACE );
+	if( rc != 0 )
+	{
+		const int err = errno;
+		return err == EEXIST ? QString( "destination exists: set overwrite=true to replace it" )
+			: QString( "cannot commit output (%1); the previous destination was not replaced" ).arg( QString::fromLocal8Bit( strerror( err ) ) );
+	}
+	const int dir = ::open( QFile::encodeName( QFileInfo( path ).absolutePath() ).constData(), O_RDONLY | O_DIRECTORY | O_CLOEXEC );
+	if( dir >= 0 ) { ::fsync( dir ); ::close( dir ); }
+	return QString();
+#endif
 }
 
 class FileDevice : public AudioDevice

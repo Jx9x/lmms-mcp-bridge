@@ -1,11 +1,12 @@
 /*
- * PipeServer.h - Win32 named-pipe server running on its own QThread plus the
- *                main-thread dispatch machinery used to marshal requests onto
- *                the LMMS (GUI) thread.
+ * PipeServer.h - local request server (Win32 named pipe on Windows, Unix
+ *                domain socket elsewhere) running on its own QThread, plus
+ *                the main-thread dispatch machinery used to marshal requests
+ *                onto the LMMS (GUI) thread.
  *
  * This translation unit is intentionally free of LMMS headers: everything it
  * needs from the plugin arrives as a QObject* plus std::function callbacks.
- * windows.h is only included by the .cpp.
+ * windows.h is only included by PipeServer_win.cpp.
  */
 
 #ifndef AGENTBRIDGE_PIPE_SERVER_H
@@ -100,6 +101,7 @@ private:
 	bool readChunk( QByteArray & _chunk, bool & _stop );
 	bool writeLine( const QByteArray & _line, bool & _stop );
 	bool dispatchLine( const QByteArray & _line, QByteArray & _response );
+	void serveClient( bool & _stop );
 
 	QString m_pipeName;
 	MainThreadDispatcher * m_dispatcher;
@@ -107,9 +109,15 @@ private:
 	std::function<void( const QString & )> m_logFn;
 	std::function<void( const QString & )> m_statusFn;
 	volatile bool m_stopRequested;
+#ifdef _WIN32
 	void * m_pipe;			// HANDLE, kept opaque so windows.h stays in the .cpp
 	void * m_stopEvent;		// HANDLE
 	void * m_ioEvent;		// HANDLE
+#else
+	int m_listenFd;
+	int m_clientFd;
+	int m_wakeFds[2];		// self-pipe: requestStop() writes, poll() wakes
+#endif
 } ;
 
 #endif
