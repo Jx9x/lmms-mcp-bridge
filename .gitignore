@@ -45,6 +45,7 @@ __pycache__/
 *.o
 *.obj
 *.dll
+*.so
 *.exe
 *.pdb
 *.log

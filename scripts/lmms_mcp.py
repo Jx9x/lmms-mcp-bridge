@@ -227,7 +227,7 @@ def create_server(gateway):
         version="0.4.0",
         instructions=(
             "These tools inspect and edit the LIVE LMMS 1.2.2 project, not an offline project file. "
-            "Start LMMS separately with scripts/start-lmms-with-bridge.ps1; this server never starts or closes LMMS. "
+            "Start LMMS separately with scripts/start-lmms-with-bridge.ps1 on Windows or scripts/start-lmms-with-bridge.sh on Linux; this server never starts or closes LMMS. "
             "Use get_project_info and save_project to protect unsaved work. Track/clip handles survive index shifts and expire on new/load/delete. "
             "Use project_token with model_id edits to guard against project replacement. Native parameter IDs are session-local. "
             "Note key inputs and all MCP note.key results use MIDI pitches (C4=60); lmms_key inputs explicitly use native keys (C4=48). "

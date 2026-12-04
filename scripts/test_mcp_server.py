@@ -80,6 +80,11 @@ class ServerTests(unittest.TestCase):
         instructions = server.create_initialization_options().instructions
         self.assertIn("Playback volume is capped at 40 percent by default", instructions)
 
+    def test_initialization_names_the_launcher_for_windows_and_linux(self):
+        instructions = create_server(BridgeGateway(request=Mock())).create_initialization_options().instructions
+        self.assertIn("scripts/start-lmms-with-bridge.ps1 on Windows", instructions)
+        self.assertIn("scripts/start-lmms-with-bridge.sh on Linux", instructions)
+
 
 class GatewayTests(unittest.IsolatedAsyncioTestCase):
     def gateway(self, include_tools=()):

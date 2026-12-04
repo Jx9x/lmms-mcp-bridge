@@ -23,8 +23,14 @@ Count seek( Count offset, int origin, void * device )
 }
 
 Library::Library() :
+#ifdef _WIN32
 	soundFile( QCoreApplication::applicationDirPath() + "/libsndfile-1.dll" ),
 	mp3( QCoreApplication::applicationDirPath() + "/libmp3lame-0.dll" ),
+#else
+	// system libraries by soname (libsndfile.so.1, libmp3lame.so.0)
+	soundFile( "sndfile", 1 ),
+	mp3( "mp3lame", 0 ),
+#endif
 	open( reinterpret_cast<decltype( open )>( soundFile.resolve( "sf_open_virtual" ) ) ),
 	writeFrames( reinterpret_cast<decltype( writeFrames )>( soundFile.resolve( "sf_writef_float" ) ) ),
 	close( reinterpret_cast<decltype( close )>( soundFile.resolve( "sf_close" ) ) ),

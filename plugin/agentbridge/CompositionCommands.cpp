@@ -57,7 +57,13 @@ QString projectGuard( Song * song, const QJsonObject & args )
 QString absolutePath( const QString & path, QString & error )
 {
 	const QString local = QDir::fromNativeSeparators( path );
-	if( path.isEmpty() || path.contains( QChar( 0 ) ) || !QRegExp( "^[A-Za-z]:/.*$" ).exactMatch( local ) || local.mid( 2 ).contains( ':' ) )
+#ifdef _WIN32
+	// drive-letter paths only: no UNC shares, no alternate data streams
+	const bool isLocal = QRegExp( "^[A-Za-z]:/.*$" ).exactMatch( local ) && !local.mid( 2 ).contains( ':' );
+#else
+	const bool isLocal = local.startsWith( '/' );
+#endif
+	if( path.isEmpty() || path.contains( QChar( 0 ) ) || !isLocal )
 	{
 		error = "path must be a nonempty absolute local file path";
 		return QString();

@@ -1,0 +1,74 @@
+# agentbridge - LMMS Tool plugin, Linux build against the distribution's
+# LMMS 1.2.2 and Qt 5 (pkg-config). The Windows build is in Makefile.
+#
+# Unlike Windows there is no import library: LMMS symbols stay undefined in
+# the .so and resolve against the lmms executable when it loads the plugin,
+# so NativeAudioDevice.o (AudioDevice compiled in) is not needed either.
+#
+#   make -f Makefile.linux -C plugin/agentbridge [LMMS=<lmms-1.2.2 source>]
+# or scripts/build-plugin-linux.sh. Load it with LMMS_PLUGIN_DIR=build/linux/lmms-plugins.
+
+ROOT     := ../..
+LMMS     ?= $(ROOT)/third_party/lmms-1.2.2
+SDK      := $(ROOT)/sdk/linux
+BUILD    := $(ROOT)/build/linux
+OBJDIR   := $(BUILD)/obj/agentbridge
+UNSTRIP  := $(BUILD)/unstripped
+PLUGINDIR:= $(BUILD)/lmms-plugins
+
+# PluginFactory on Linux only scans lib*.so
+TARGET   := libagentbridge.so
+PKGS     := Qt5Widgets Qt5Gui Qt5Xml Qt5Core samplerate
+
+CPPFLAGS := -DPLUGIN_NAME=agentbridge -DQT_NO_DEBUG -DNDEBUG \
+	-I$(SDK)/include -I$(LMMS)/include -I$(LMMS)/src/gui \
+	$(shell pkg-config --cflags $(PKGS))
+
+CXXFLAGS := -std=c++11 -fPIC -fno-exceptions -O2 -g -Wall \
+	-Werror=unused-function -Wno-sign-compare -Wno-strict-overflow \
+	-Wno-array-bounds -Wno-attributes -Wno-deprecated-declarations -MMD -MP
+
+LDFLAGS  := -shared
+LDLIBS   := $(shell pkg-config --libs $(PKGS))
+
+OBJS     := $(OBJDIR)/AgentBridge.o $(OBJDIR)/BridgeCommands.o \
+	$(OBJDIR)/CompositionCommands.o $(OBJDIR)/CompositionTools.o \
+	$(OBJDIR)/BridgeModel.o $(OBJDIR)/AudioCodecs.o $(OBJDIR)/BridgeRenderer.o \
+	$(OBJDIR)/PipeServer.o $(OBJDIR)/PipeServer_unix.o
+DEPS     := $(OBJS:.o=.d)
+
+all: check-lmms $(PLUGINDIR)/$(TARGET)
+
+check-lmms:
+	@test -f $(LMMS)/include/ToolPlugin.h || { echo "LMMS 1.2.2 headers not found in $(LMMS); pass LMMS=<path>" >&2; exit 1; }
+
+$(UNSTRIP)/$(TARGET): $(OBJS)
+	@mkdir -p $(UNSTRIP)
+	g++ $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
+
+$(PLUGINDIR)/$(TARGET): $(UNSTRIP)/$(TARGET)
+	@mkdir -p $(PLUGINDIR)
+	strip --strip-unneeded -o $@ $<
+
+$(OBJDIR)/%.o: %.cpp
+	@mkdir -p $(OBJDIR)
+	g++ $(CPPFLAGS) $(CXXFLAGS) -c -o $@ $<
+
+test: $(UNSTRIP)/command-schema-tests $(UNSTRIP)/pipe-server-tests
+	$(UNSTRIP)/command-schema-tests
+	$(UNSTRIP)/pipe-server-tests
+
+$(UNSTRIP)/pipe-server-tests: PipeServerUnixTests.cpp PipeServer.cpp PipeServer_unix.cpp PipeServer.h BridgeCommands.h
+	@mkdir -p $(UNSTRIP)
+	g++ $(CPPFLAGS) $(CXXFLAGS) -pthread -o $@ PipeServerUnixTests.cpp PipeServer.cpp PipeServer_unix.cpp $(shell pkg-config --libs Qt5Core)
+
+$(UNSTRIP)/command-schema-tests: CommandSchemaTests.cpp CompositionTools.cpp CommandSchema.h MusicTheory.h CompositionCommands.h
+	@mkdir -p $(UNSTRIP)
+	g++ $(CPPFLAGS) $(CXXFLAGS) -o $@ CommandSchemaTests.cpp CompositionTools.cpp $(shell pkg-config --libs Qt5Core)
+
+clean:
+	rm -rf $(OBJDIR) $(UNSTRIP)/$(TARGET) $(PLUGINDIR)/$(TARGET)
+
+-include $(DEPS)
+
+.PHONY: all check-lmms clean test

@@ -29,6 +29,10 @@
 #include "BridgeCommands.h"
 #include "PipeServer.h"
 
+#ifndef _WIN32
+#include <unistd.h>
+#endif
+
 
 namespace
 {
@@ -246,7 +250,21 @@ QString AgentBridge::pipeName() const
 	{
 		name = "lmms-agent-bridge";
 	}
+#ifdef _WIN32
 	return "\\\\.\\pipe\\" + name;
+#else
+	// keep in sync with unix_socket_path() in scripts/bridge_client.py
+	if( QDir::isAbsolutePath( name ) )
+	{
+		return name;
+	}
+	const QString runtime = QString::fromLocal8Bit( qgetenv( "XDG_RUNTIME_DIR" ) );
+	if( !runtime.isEmpty() )
+	{
+		return runtime + "/" + name;
+	}
+	return QDir::tempPath() + "/" + name + "-" + QString::number( getuid() );
+#endif
 }
 
 
