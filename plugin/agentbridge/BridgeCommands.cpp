@@ -17,6 +17,9 @@
 #include <QtCore/QObject>
 #include <QtCore/QScopedValueRollback>
 #include <QtCore/QSet>
+#ifndef _WIN32
+#include <QtCore/QVersionNumber>
+#endif
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QAction>
 #include <QtWidgets/QMenu>
@@ -480,8 +483,17 @@ QJsonObject BridgeCommands::selfTest()
 
 	// 1 qt.version
 	{
+#ifdef _WIN32
+		// the plugin ships against the Qt 5.4.2 DLLs bundled with LMMS
 		const bool pass = QString( qVersion() ) == "5.4.2" &&
 						QString( QT_VERSION_STR ) == "5.4.2";
+#else
+		// distribution Qt: the runtime may be updated after the build,
+		// Qt 5 keeps binary compatibility within the major version
+		const QVersionNumber runtime = QVersionNumber::fromString( qVersion() );
+		const QVersionNumber headers = QVersionNumber::fromString( QT_VERSION_STR );
+		const bool pass = runtime.majorVersion() == 5 && runtime >= headers;
+#endif
 		c.name = "qt.version"; c.pass = pass;
 		c.detail = QString( "runtime=%1 headers=%2" )
 			.arg( qVersion(), QT_VERSION_STR );
@@ -759,7 +771,8 @@ QJsonObject BridgeCommands::selfTest()
 			: QString();
 		if( prefix.isEmpty() )
 		{
-			prefix = "Untitled";
+			// MainWindow::updateTitle() uses tr( "Untitled" ), localized
+			prefix = QCoreApplication::translate( "MainWindow", "Untitled" );
 		}
 		QString title = mw ? mw->windowTitle() : QString();
 		bool pass = song && mw &&
