@@ -95,12 +95,29 @@ class UnixSocketPathTests(unittest.TestCase):
         with patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/run/user/1000"}):
             self.assertEqual(unix_socket_path("lmms-agent-bridge"), "/run/user/1000/lmms-agent-bridge")
 
+    def environment_without_runtime_dir(self):
+        return {key: value for key, value in os.environ.items() if key != "XDG_RUNTIME_DIR"}
+
     def test_without_runtime_dir_socket_falls_back_to_per_user_name_in_tmp(self):
         # /tmp is shared by all users, so the uid keeps two users' bridges apart
-        environment = {key: value for key, value in os.environ.items() if key != "XDG_RUNTIME_DIR"}
-        with patch.dict(os.environ, environment, clear=True):
+        with tempfile.TemporaryDirectory() as empty_root, \
+                patch("bridge_client.SESSION_RUNTIME_ROOT", empty_root), \
+                patch.dict(os.environ, self.environment_without_runtime_dir(), clear=True):
             expected = os.path.join(tempfile.gettempdir(), f"lmms-agent-bridge-{os.getuid()}")
             self.assertEqual(unix_socket_path("lmms-agent-bridge"), expected)
+
+    def test_without_runtime_dir_socket_of_desktop_lmms_is_still_found(self):
+        # MCP clients may start the server with a stripped environment (the mcp
+        # package passes only HOME, PATH, ...), while LMMS started from the
+        # desktop listens in XDG_RUNTIME_DIR = /run/user/<uid>
+        with tempfile.TemporaryDirectory() as root, \
+                patch("bridge_client.SESSION_RUNTIME_ROOT", root), \
+                patch.dict(os.environ, self.environment_without_runtime_dir(), clear=True):
+            runtime = os.path.join(root, str(os.getuid()))
+            os.mkdir(runtime)
+            listening = os.path.join(runtime, "lmms-agent-bridge")
+            open(listening, "w").close()
+            self.assertEqual(unix_socket_path("lmms-agent-bridge"), listening)
 
     def test_absolute_path_is_used_verbatim(self):
         self.assertEqual(unix_socket_path("/tmp/test-bridge.sock"), "/tmp/test-bridge.sock")

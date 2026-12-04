@@ -38,6 +38,10 @@ def encode_request(command, arguments=None):
     return data + b"\n"
 
 
+# systemd-logind runtime directories; XDG_RUNTIME_DIR normally points here
+SESSION_RUNTIME_ROOT = "/run/user"
+
+
 def unix_socket_path(name):
     """Where the plugin listens on Linux; must match AgentBridge::pipeName()."""
     if name.startswith("/"):
@@ -47,6 +51,11 @@ def unix_socket_path(name):
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if runtime:
         return os.path.join(runtime, name)
+    # MCP clients may start this process with a stripped environment, while
+    # LMMS from the desktop session listens in /run/user/<uid>
+    session = os.path.join(SESSION_RUNTIME_ROOT, str(os.getuid()), name)
+    if os.path.exists(session):
+        return session
     return os.path.join(tempfile.gettempdir(), f"{name}-{os.getuid()}")
 
 
