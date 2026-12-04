@@ -23,16 +23,26 @@ arguments and available controls.
 3. Use an existing bridge-enabled session when available. The MCP server does
    not start or close LMMS. If launch is needed, first verify that no LMMS
    process is running, locate the installed bridge project, then run this from
-   that project's root:
+   that project's root.
+
+   Windows:
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start-lmms-with-bridge.ps1
    ```
 
-   Add `-Project <absolute-file.mmp>` to open a saved song. Do not launch a
-   second instance. Close an existing session only through `CloseMainWindow()`
-   after saving and confirming that the window title has no `*`; never kill it.
-   Preserve recovery files if startup encounters recovery data.
+   Add `-Project <absolute-file.mmp>` to open a saved song.
+
+   Linux:
+
+   ```bash
+   scripts/start-lmms-with-bridge.sh [absolute-file.mmp]
+   ```
+
+   Do not launch a second instance. Close an existing session only after
+   saving and confirming that the window title has no `*`: on Windows through
+   `CloseMainWindow()`, on Linux by asking the user to close the window. Never
+   kill it. Preserve recovery files if startup encounters recovery data.
 
 Use `get_lmms_info` to discover installed instruments, effects, resource roots,
 and encoder capabilities. Use the published MCP tools rather than assuming
